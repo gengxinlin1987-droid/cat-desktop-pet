@@ -196,7 +196,6 @@ class CatApp:
                               lambda text: self.speaker.say(text))
 
     def _apply_settings(self, new_cfg: Config) -> None:
-        old = self.cfg
         self.cfg = new_cfg
         self.painter.configure(new_cfg)
         self.window.resize(new_cfg.win_width, new_cfg.win_height)
@@ -211,8 +210,6 @@ class CatApp:
         if new_cfg.autostart != autostart.is_enabled():
             autostart.apply(new_cfg.autostart)
         new_cfg.save()
-        if old.scale != new_cfg.scale:
-            pass
         self.show_bubble("设置好了~")
         self.speaker.say("设置已经保存啦")
 
@@ -227,14 +224,14 @@ class CatApp:
             return "下午"
         if 18 <= hour < 23:
             return "晚上"
-        return "夜深了，"
+        return "夜深了"
 
     def greet(self) -> None:
         stats = self.tasks.stats()
         period = self._period()
         name = self.cfg.name
-        if period.endswith("​"):
-            bubble = f"{period}主人…我是{name}，还在这儿陪你。"
+        if period == "夜深了":
+            bubble = f"夜深了主人…我是{name}，还在这儿陪你。"
             speech = f"夜深了主人，我是{name}，还在这儿陪你"
         else:
             bubble = f"主人{period}好！我是{name}，今天也一起加油吧！"
@@ -243,6 +240,7 @@ class CatApp:
             tail = f"今天有 {stats.total} 项任务" + (
                 f"，已经完成 {stats.done} 项" if stats.done else "，还没开始呢")
             bubble = bubble[:-1] + "\n" + tail
+            speech += "，" + tail
         self.brain.attract()
         self.show_bubble(bubble, duration=7.0, speak=False)
         if self.cfg.speech_enabled:
