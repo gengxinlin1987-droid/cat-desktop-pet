@@ -1,3 +1,8 @@
 numpy>=1.24
 pillow>=9.5
 pywin32>=305
+edge-tts>=7.0
+# 微信提醒用：Windows 自带的本地 OCR（离线、不联网、不落盘）
+winsdk>=1.0.0b10
+# 只有 tools/extract_sprite_frames.py 用来把视频拆成序列帧时才需要
+opencv-python>=4.8

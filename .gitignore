@@ -3,9 +3,12 @@ __pycache__/
 *.pyo
 build/
 dist/
-*.spec
 preview/
 .venv/
 venv/
 .idea/
 .vscode/
+
+# catpet.spec 是打包配置，要留在仓库里；这里只忽略 PyInstaller 的临时 spec
+build_probe/
+dist_probe/

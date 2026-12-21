@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-rem 桌面猫咪启动器：优先用带 tkinter 的 pythonw（不弹黑框），找不到就用 pyw
+rem 桌面猫咪启动器：优先用带 tkinter 的 pythonw（不弹黑框），找不到就用当前 python
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
