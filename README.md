@@ -1,159 +1,184 @@
 # 桌面猫咪 · CatPet
 
-一只真的养在 Windows 桌面上的猫：**用三维椭球实时渲染出来的**，会走动、会转身、会坐下打盹、会跟着鼠标看你，开机自己出现跟你打招呼，关机时跟你道别并汇报今天任务做完没有。
+一只真的养在 Windows 桌面上的猫：在桌面任意位置行走、奔跑、上窗台、爬猫爬架、打盹伸懒腰；点空白处叫它跑过去，按住能牵着它走；开机问好，到点提醒今日任务，关注的人发微信会喊你，退出或关机前先把今天没做完的事报一遍再道别。
+
+纯 Python + 纯 Win32 分层窗口，不用 Electron、不用 Qt。默认用手绘序列帧渲染（另保留一套程序化三维椭球后端作对照）。
 
 ![截图](docs/screenshot.png)
 
 ---
 
-## 为什么不是“会动的贴图”
+## 怎么跑
 
-大多数桌宠是几帧 PNG 循环播放，只能正面看。这只猫的每一帧都是**当场算出来的三维画面**：
+### 直接玩（推荐）
 
-- 猫由约 50 个**带朝向的三维椭球**组成（躯干、头、腮、口鼻、眼、耳、四肢、尾节……）。
-- 每个椭球都用“沿视线解二次方程求交点”的方式逐像素成像，带 **z-buffer**，所以前后遮挡是真的，不是叠图。
-- 因此它能**连续转向**：从正面 0° 到侧面 90° 到背影 180°，中间任何角度都成立；走路转身时你能看到它整个身体转过去。
-- 光照按法线实时计算（环境光 + 漫反射 + 边缘光 + 高光），所以姿态一变，明暗跟着变。
-- 输出是**逐像素 alpha 的预乘位图**，交给 `UpdateLayeredWindow`，边缘干净、没有锯齿方框，透明区域鼠标可以直接点穿。
+到 [Releases](https://github.com/gengxinlin1987-droid/cat-desktop-pet/releases) 下载 `CatPet.exe`，双击即可。单文件，不用装 Python，不用配环境。首次启动 3~8 秒（要先自解压），之后常驻；内存约 140 MB。
 
-## 功能
-
-| 需求 | 实现 |
-| --- | --- |
-| 三维立体感、多角度 | 自研椭球 impostor 渲染器（`catpet/render/`），实时任意角度 |
-| 桌面自由走动、动作自然随机 | 权重状态机：走动/停歇/张望/坐下/舔毛/伸懒腰/睡觉，带四腿对角步态、呼吸、眨眼、耳朵抽动、尾巴摆动 |
-| 开机自启并自动显示 | 写 `HKCU\...\Run`，用 `pythonw` 启动，不弹黑框 |
-| 开机主动问好 | 按时段问好，并顺带报告今天有几项任务 |
-| 鼠标点击 / 界面互动 | 单击摸头（眯眼、蹦一下、冒爱心）、拖动搬家、双击开任务面板、右键菜单 |
-| 关机自动道别 + 提示任务完成情况 | 捕获 `WM_QUERYENDSESSION`，语音播报“完成 X 项 / 共 Y 项 / 还有 Z 项” |
-| 关机提示语可自定义 | 设置面板里直接改文本，支持 `{done}` `{total}` `{pending}` `{percent}` `{name}` `{date}` 占位符，可试听 |
-| 代码结构清晰可维护 | 渲染 / 行为 / 窗口 / 语音 / 任务 / 界面分层，互不越界 |
-
-其它细节：深夜更爱睡觉、鼠标靠近会盯着看、贴边自动掉头、同一时间只允许一只猫（互斥量）、位置和设置自动记住。
-
-## 快速开始
+### 从源码跑
 
 ```bat
-:: 1) 装依赖（Pillow / numpy / pywin32）
 pip install -r requirements.txt
-
-:: 2) 启动
 启动猫咪.bat
 ```
 
-也可以直接双击 `main.pyw`，或命令行 `python -m catpet`。
+也可以直接双击 `main.pyw`，或 `python -m catpet`。需要带 tkinter 的官方 Python（3.10+）；缺 tkinter 时 `main.pyw` 会自己找一个装得完整的解释器重开。
 
-> **需要带 tkinter 的 Python**（官方 python.org 安装包默认带）。如果当前解释器是精简版（没有 tcl/tk），`main.pyw` 会自动换一个装得完整的 Python 重新启动自己。
+> **本仓库不含序列帧素材**：`assets/sprites/`（13 套动作的 PNG + 每套一个 `frames.npy`，约 42 MB）和打包好的 exe 都没进 Git。要自己跑，需把素材目录补进 `assets/sprites/`（生成办法见下文“做一套新动作”，或从 Release 的包里取）；打包配置里用到的 `assets/app.ico` 同理，任意一张猫 PNG 都能现生成。
 
-首次启动会自动把开机自启写进注册表（可在设置里关掉）。
+## 它能干什么
+
+| 能力 | 怎么回事 |
+| --- | --- |
+| 桌面自由漫游 | 二维台面物理：把每个窗口**露出来的顶边**当台面，猫会走上去、沿边缘踱步、走到头再跳到别的台面；脚下的窗口被关掉会自然掉下来 |
+| 动作自然 | 权重状态机：走动 / 疾跑 / 停歇 / 张望 / 坐下 / 舔毛 / 伸懒腰 / 睡觉；掉头有 5 帧转身过场，不会侧视→正视硬跳 |
+| 经典卡通手感 | 拉伸挤压、前倾斜切、急停打滑、高速时半透明残影（龟兔赛跑式的橡皮管动画，全部程序生成，不搬任何影视画面） |
+| 不挡活 | 只站窗口顶边不压内容；与前窗重叠 >16% 时整只淡到 45%，降到 8% 以下才淡回来（避免沿边缘走时忽明忽暗）；鼠标靠近或拖动时立即恢复 |
+| 点哪跑哪 / 牵着走 | 点桌面空白 → 疾跑过去（够高就跳上窗沿），到达急停；按住拖动 → 持续引导方向；菜单里还能开“一直跟着鼠标”。靠全局鼠标轮询实现，只观察不吞事件 |
+| 猫爬架 | 右下角一座四层爬架（160×330），横板当台面用；可收起、可一键让它上架/下来 |
+| 小鼠客串 | 每隔 3~10 分钟冒一只小老鼠横穿桌面，猫会去追；两套皮肤（棕鼠 / 灰鼠） |
+| 语音 | 微软 Edge 神经网络语音（`edge-tts`，晓伊/晓晓），MCI 播放 mp3、按句缓存；断网自动退回 SAPI |
+| 开机问好 | 写 `HKCU\...\Run`，用 pythonw 启动不弹黑框；按时段问好并顺带报今天有几项任务 |
+| 今日/明日任务 | 独立面板（今天 / 明天双页签），条目形如 `09:30 交季度报表`；到点冒气泡 + 语音，未点“完成”则每 10 秒再喊一次，共 4 次 |
+| 微信提醒（只读） | 定期截屏微信会话列表 + Windows 自带本地 OCR，认出“关注的人”发来新消息就冒气泡念一句。不联网、不点、不发、不读聊天内容 |
+| 退出 / 关机道别 | 托盘退出、右键退出、`Alt+F4`、系统关机（`WM_QUERYENDSESSION`）四条路径都会先弹面板：列出今天没做完的事 + 道别语，确认才走 |
+
+详细实现说明（渲染管线、台面模型、状态机、语音与 OCR 细节、配置项逐条解释）在 [README-full.md](docs/README-full.md)（本地随程序发布的长文档）。
 
 ## 怎么玩
 
 | 操作 | 反应 |
 | --- | --- |
-| 左键单击头部 | 眯眼、蹦一下、冒爱心、喵一声 |
-| 左键单击身体/尾巴 | 扭头看你，“别戳我啦” |
-| 按住左键拖动 | 整只猫被拎起来（四肢垂下），松手落地 |
-| 双击 | 打开「今日任务」面板 |
-| 右键 | 菜单：今日任务 / 设置 / 让它睡觉 / 换个位置 / 退出 |
-| 鼠标靠近 | 它会盯着鼠标看，瞳孔跟着移动 |
+| 左键点头部 | 眯眼、蹦一下、冒爱心、喵一声 |
+| 左键点身体 / 尾巴 | 扭头看你，“别戳我啦” |
+| 按住拖动 | 被拎起来（四肢晃），松手落地 |
+| 双击 | 打开今日任务面板 |
+| 右键 | 菜单：今日任务 / 明日任务 / 设置 / 让猫睡一会儿 / 换个位置 / 上爬架 / 下来走走 / 放老鼠 / 退出 |
+| 点桌面空白 | 猫跑过去（右键菜单里可以关掉） |
+| 托盘图标右键 | 同上菜单 |
 
-任务面板里勾选完成，猫会当场夸你；全部做完还会专门说一句。
+## 任务提醒为什么可靠
 
-## 关机道别
+任务与“提醒时间”绑定，到点由主循环（60ms 一跳）检查，与猫当前在干什么无关：
 
-关机（或注销）时 Windows 会先发 `WM_QUERYENDSESSION`，猫会赶在关机前把这句话念出来：
+- 到点：气泡 + 语音，气泡不会被其它想法（“唔…睡饱了”）顶掉；
+- 没点“完成”：隔 10 秒再喊，共 4 次，然后放弃这一条（不骚扰一整天）；
+- 迟到宽限：开机后发现已过点但当天未提醒过的，仍会补报一次；
+- 跨天：零点自动把“明天”的条目并进“今天”，只并入一次。
 
-```
-主人，今天辛苦了。今天的任务完成了 {done} 项，一共 {total} 项，
-还有 {pending} 项没有完成哦。我先睡啦，晚安，明天见！
-```
+面板入口四处：托盘菜单、猫身上右键、双击猫、设置面板里的按钮。
 
-这句话在「设置 → 关机道别」里可以随便改，占位符会被替换成真实数字：
+## 微信提醒的边界（请先读）
 
-| 占位符 | 含义 |
+- **只读**：截的是微信窗口像素，不注入、不读数据库、不碰你的聊天内容；识别用 Windows 自带的 `Windows.Media.Ocr`（离线）。
+- 需要微信窗口开着、且没被最小化 / 没被别的窗口完全盖住；只看得见会话列表最上面几行（默认 6 行）。
+- 认名字有 OCR 误差，填“能稳定认出来的字”成功率更高（比如只填名字里的两个字）。
+- 同一人 90 秒内不重复喊。
+
+## 退出 / 关机道别
+
+| 触发 | 行为 |
 | --- | --- |
-| `{done}` | 今天已完成项数 |
-| `{total}` | 今天总项数 |
-| `{pending}` | 还没做的项数 |
-| `{percent}` | 完成百分比 |
-| `{name}` | 猫的名字 |
-| `{date}` | 今天的日期 |
+| 托盘 / 右键退出、`Alt+F4` | 先弹「先别急着走」：今天完成 n/m、未完成清单、道别语；点「确认退出」才退 |
+| 关机 / 重启 / 注销 | 先**否决**这次关机（`WM_QUERYENDSESSION` 返回 0）拦下来，弹出「系统要关机了」；点「确认关机」才自己提权调 `ExitWindowsEx` 放行 |
 
-## 目录结构
+两个面板都有 `Esc` = 取消；没有未完成任务时只给一句简洁道别，不摆空清单。设置里关掉“关机道别”则整套提醒不弹。
 
-```
-cat-desktop-pet/
-├─ main.pyw                 入口（自动挑选可用的 Python）
-├─ 启动猫咪.bat             双击启动
-├─ catpet/
-│  ├─ app.py                主循环、消息泵、菜单、开关机事件、各模块接线
-│  ├─ config.py             配置读写（%APPDATA%\CatPet\config.json）
-│  ├─ brain.py              行为状态机：此刻在做什么、身体怎么动
-│  ├─ painter.py            一帧画面：地面阴影 + 三维猫 + 气泡/特效
-│  ├─ layered_window.py     逐像素透明窗口（Win32 分层窗口 + ULW）
-│  ├─ speech.py             SAPI 语音，失败自动退回 PowerShell
-│  ├─ tasks.py              当日任务与跨天结算
-│  ├─ autostart.py          开机自启（注册表 Run 项）
-│  ├─ runtime.py            找一个能用的 Python 解释器
-│  ├─ ui.py                 tkinter 面板：今日任务 / 设置
-│  └─ render/
-│     ├─ rasterizer.py      椭球 impostor + z-buffer 软件渲染器
-│     ├─ cat_model.py       骨骼姿态、七种预设、程序化毛色花纹
-│     ├─ primitives.py      Ellipsoid / capsule / sphere_chain
-│     ├─ math3d.py          旋转、插值、缓动
-│     └─ compositor.py      预乘 alpha 合成
-└─ tools/                   开发者工具（预览、基准、自检、截图）
-```
-
-**分层原则**：`render/` 完全不知道“猫在干什么”，只认姿态参数；`brain.py` 完全不知道“怎么画”，只产出姿态和位置；`app.py` 负责把两者和操作系统缝合起来。想换毛色只改 `cat_model.py`，想改行为只改 `brain.py`。
-
-## 渲染是怎么做到实时的
-
-软件三维渲染最怕“每个像素跑一堆 numpy 调用”。这里的做法：
-
-1. **椭球 impostor**：不生成网格、不做三角形光栅化，直接用“射线与椭球求交”的解析解算覆盖率，天然带抗锯齿。
-2. **包围盒 + z-buffer**：每个椭球只算它投影框内的像素，深度测试决定谁在前面。
-3. **缓冲复用**：颜色/深度/覆盖三块缓冲只分配一次，每帧 `fill(0)`。
-4. **分区着色**：小部件走“整块着色再掩码写回”，大部件走“抽取像素 → 着色 → 布尔赋值”，避开 numpy 的 gather 开销。
-5. **便宜函数**：用三次方代替 `pow(x, 2.6)`、反复平方代替高次幂、三角波/hash 代替 `sin` 做绒毛噪声。
-6. **超采样可选**：`supersample=1` 流畅模式（约 24 fps@264×310），`2` 高清抗锯齿（约 15 fps），设置面板里可切换。
-
-## 配置文件
-
-`%APPDATA%\CatPet\config.json`（删掉即恢复默认）：
-
-| 字段 | 说明 |
-| --- | --- |
-| `name` | 猫的名字，会出现在问好和道别里 |
-| `scale` / `width` / `height` | 大小与窗口尺寸 |
-| `supersample` | 1=流畅，2=高清 |
-| `topmost` / `shadow` | 置顶 / 地面阴影 |
-| `walk_speed` / `curious` | 走动速度 / 跟随鼠标的意愿 |
-| `night_sleep` | 深夜更爱睡觉 |
-| `speech_enabled` / `speech_rate` / `speech_volume` | 语音开关、语速、音量 |
-| `greet_on_start` / `farewell_enabled` | 开机问好 / 关机道别 |
-| `farewell_text` | 关机播报文案（支持占位符） |
-| `autostart` | 开机自启 |
-
-任务存在 `%APPDATA%\CatPet\tasks.json`，日志在 `%APPDATA%\CatPet\catpet.log`。
-设置 `CATPET_HOME` 环境变量可以把这三样都放到别处（便携模式）。
-
-## 开发者工具
+## 打包成 exe
 
 ```bat
-python tools\preview_render.py   :: 六角度 × 七姿态对照图 -> preview\sheet.png
-python tools\bench.py            :: 分段耗时（建模/渲染/降采样）
-python tools\smoke_test.py       :: 真窗口跑 12 秒，截图 + 帧率统计
-python tools\ui_test.py          :: 两个面板开一遍、走一遍保存流程
-python tools\make_screenshot.py  :: 生成 README 截图
+pip install pyinstaller
+python -m PyInstaller catpet.spec --noconfirm --clean
+```
+
+产物 `dist\CatPet.exe`（约 69 MB，单文件）。`catpet.spec` 里几个关键点：素材整目录打进去（`--add-data`）、`winsdk` 整包 `collect_all`（OCR 的 `.pyd` 是动态加载的）、`edge_tts` 等显式 `hiddenimports`、`upx=False`（压缩壳容易被杀软误报）。
+
+只有一两个 cp 想核对打包环境是否健康，可以单独打个控制台探针：
+
+```bat
+python -m PyInstaller --noconfirm --onefile --console --name ocr_probe ^
+    --collect-all winsdk --paths . tools\probe_ocr.py
+dist\ocr_probe.exe
+```
+
+它会依次打印“找微信窗口 / 抓图 / 建 OCR 引擎 / 扫一轮”四步是否通过及耗时。
+
+## 项目结构
+
+```
+main.pyw              入口（检 tkinter，必要时换解释器重开）
+catpet/
+  app.py              主循环：窗口、事件、任务调度、微信队列、退出/关机流程
+  brain.py            行为状态机与二维台面物理（走/跳/跑/转身/扑击）
+  painter.py          渲染后端分发（sprite / 3d）+ 降采样与预乘 alpha
+  sprites.py          序列帧加载、按位移推进步频、镜像与回退策略
+  layered_window.py   逐像素透明窗口（UpdateLayeredWindow）+ 消息回调
+  ui.py               任务面板 / 设置面板 / 退出提醒面板（Tk，独立顶层窗）
+  tasks.py            任务数据模型、时间解析、到点判定、跨天 rollover
+  wechat.py           微信只读识别：找窗口 → 抓图 → 红点定位 → 本地 OCR → 名字比对
+  speech.py           edge-tts → mp3 → MCI 播放，按句缓存，断网回退 SAPI
+  tray.py             托盘图标与菜单（纯 Win32，不用第三方库）
+  cattree.py          右下角猫爬架（分层窗口，鼠标穿透）
+  mousecameo.py       小鼠客串：时序、路径、两套皮肤
+  config.py           配置模型、迁移、读写
+  desktop.py          虚拟桌面 / 工作区 / 显示器信息
+  autostart.py        开机自启注册表
+  render/             三维椭球后端（可选，作对照）
+assets/sprites/<动作>/ 序列帧 + meta.json（**不在本仓库**，约 42 MB）
+tools/                抽取素材、自检、实机验证脚本
+pack/                 打包用版本信息、面向使用者的说明
+catpet.spec           PyInstaller 配置
+```
+
+## 配置项（精选）
+
+配置文件在 `%APPDATA%\CatPet\config.json`（删掉即恢复默认），日志在同目录 `catpet.log`，任务在 `tasks.json`。`CATPET_HOME` 环境变量可以把这三样改到别处。
+
+| 字段 | 作用 |
+| --- | --- |
+| `name` / `width` / `height` | 名字（出现在问好道别里）/ 窗口尺寸（默认 150×170） |
+| `free_roam` / `hop_chance` | 是否全屏漫游 / 换台面时选择起跳的概率 |
+| `avoid_occlusion` / `ghost_alpha` | 挡住工作时是否自动变淡 / 变淡后不透明度 |
+| `speech_enabled` / `voice_name` / `speech_rate` | 语音开关 / 音色 / 语速 |
+| `task_remind_enabled` / `task_remind_say` | 任务到点是否语音 / 播报语（`{time}` `{text}` `{name}`） |
+| `task_repeat` / `task_repeat_gap` | 未点完成时重复播报次数（4）/ 间隔秒（10） |
+| `wechat_watch` / `wechat_names` / `wechat_poll` | 微信提醒开关 / 关注名单（逗号分隔）/ 扫描间隔 |
+| `farewell_enabled` / `farewell_text` | 退出/关机提醒开关 / 道别语（`{done}` `{total}` `{pending}` `{percent}` `{name}` `{date}`） |
+| `cat_tree` / `tree_width` / `tree_height` | 猫爬架开关 / 尺寸 |
+| `mouse_cameo` / `mouse_gap_min` / `mouse_gap_max` | 小鼠客串开关 / 间隔秒数区间 |
+| `autostart` | 开机自启 |
+
+## 自检脚本
+
+```bat
+python tools\test_farewell.py     :: 退出/关机提醒三场景（真关机动作打桩）
+python tools\test_remind_flow.py  :: 到点提醒链路：气泡不被顶掉、播报语、不重喊
+python tools\test_tasks.py        :: 任务：时间解析、迟到宽限、跨天
+python tools\test_wechat.py       :: 微信判定逻辑（离线，不用开微信）
+python tools\test_tree.py         :: 猫爬架：台面、预乘、三条命令
+python tools\test_mouse.py        :: 小鼠：皮肤/朝向/走位/退场
+python tools\test_turn.py         :: 转身状态机
+python tools\test_roam.py         :: 漫游物理（不开窗口）
+python tools\smoke_test.py        :: 真窗口跑 12 秒，截图 + 帧率
 ```
 
 自检脚本都用独立的 `CATPET_HOME`，不会动你真实的设置和任务。
 
+## 做一套新动作
+
+1. 生成一段同一角色、固定机位、纯色背景的动画短片；
+2. `python tools\extract_sprite_frames.py <视频> <动作名> --auto-loop` 自动抠底、对齐、挑周期；
+3. 放进 `assets/sprites/<动作名>/`，重启即生效，**不用改代码**；缺少某个动作时自动回退并打 warning，不会拿行走帧当待机播。
+
+## 已知限制
+
+- 仅 Windows 10/11 64 位（分层窗口 + `WM_QUERYENDSESSION` + UWP OCR 都是 Windows 专有）。
+- 单文件 exe 每次启动要解压约 130 MB，开机自启会慢几秒；在意启动速度可改用 `--onedir` 打包。
+- 微信 4.x 的 UIA 读不到会话列表，所以走截屏 + OCR（见“微信提醒的边界”）。
+- 序列帧素材约 42 MB，不进 Git。
+
 ## 致谢
 
-- 逐像素透明窗口 + 预乘 alpha + `UpdateLayeredWindow` 的工程套路参考了 [LWS0912/hermes-desktop-pet](https://github.com/LWS0912/hermes-desktop-pet)（`pet.pyw`）。本项目没有沿用它的 tkinter 贴图方案，改成纯 Win32 分层窗口 + 自研三维渲染，但那几个必须显式声明 `argtypes` 的坑（否则 64 位句柄截断、窗口全透明）确实是看了它的代码才少走弯路。
+- 逐像素透明窗口 + 预乘 alpha + `UpdateLayeredWindow` 的工程套路参考了 [LWS0912/hermes-desktop-pet](https://github.com/LWS0912/hermes-desktop-pet)（`pet.pyw`）——那几个必须显式声明 `argtypes` 的坑（否则 64 位句柄截断、窗口全透明）确实是看了它的代码才少走弯路。
 - 造型与玩法参考了 [ayangweb/BongoCat](https://github.com/ayangweb/BongoCat)、[qianyiai/KuroCat](https://github.com/qianyiai/KuroCat)、[ChaozhongLiu/DyberPet](https://github.com/ChaozhongLiu/DyberPet)。
 
 ## License
